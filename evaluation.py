@@ -1,7 +1,8 @@
 import argparse
 import json
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+import shutil
 import bcubed
 import numpy as np
 import tempfile
@@ -37,6 +38,41 @@ def open_submission_zip(submission_path: Path, extraction_dir: Path, logs):
         zip_file.extractall(extraction_dir)
 
     return files
+
+
+def extract_gold_zip(gold_zip: Path, extraction_dir: Path, languages, logs):
+    """Extract recognized gold files into a normalized language layout."""
+    if not gold_zip.is_file():
+        raise FileNotFoundError(f"Gold archive not found: {gold_zip}")
+    if not zipfile.is_zipfile(gold_zip):
+        raise ValueError(f"Invalid gold ZIP archive: {gold_zip}")
+
+    found = set()
+    with zipfile.ZipFile(gold_zip, "r") as archive:
+        for info in archive.infolist():
+            parts = PurePosixPath(info.filename).parts
+            if info.is_dir() or len(parts) < 2 or "__MACOSX" in parts:
+                continue
+            language, filename = parts[-2:]
+            if language not in languages or filename not in {
+                "subtask1.jsonl", "subtask2.jsonl"
+            }:
+                continue
+            key = (language, filename)
+            if key in found:
+                raise ValueError(f"Duplicate gold file: {language}/{filename}")
+            found.add(key)
+            destination = extraction_dir / language / filename
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as source, destination.open("wb") as target:
+                shutil.copyfileobj(source, target)
+
+    if not found:
+        raise ValueError("No recognized gold label files found in archive.")
+    logs.append({
+        "level": "info",
+        "message": f"Found {len(found)} gold label files.",
+    })
 
 
 def compute_spearman(gold_JSD, predicted_JSD, filename):
@@ -286,9 +322,9 @@ def main():
     )
 
     parser.add_argument(
-        "gold_folder",
+        "gold_zip",
         type=Path,
-        help="Folder containing gold data",
+        help="ZIP archive containing gold data",
     )
 
     parser.add_argument(
@@ -314,7 +350,8 @@ def main():
     }
 
     with tempfile.TemporaryDirectory() as temp_dir:
-        extraction_dir = Path(temp_dir)
+        extraction_dir = Path(temp_dir) / "submission"
+        gold_dir = Path(temp_dir) / "gold"
 
         try:
             files = open_submission_zip(
@@ -328,6 +365,21 @@ def main():
                 "message": str(exc),
             })
 
+            args.output.write_text(
+                json.dumps(evaluation, indent=2),
+                encoding="utf-8",
+            )
+            return
+
+        try:
+            extract_gold_zip(
+                args.gold_zip, gold_dir, allowed_languages, evaluation["logs"]
+            )
+        except Exception as exc:
+            evaluation["errors"].append({
+                "scope": "gold",
+                "message": str(exc),
+            })
             args.output.write_text(
                 json.dumps(evaluation, indent=2),
                 encoding="utf-8",
@@ -382,7 +434,7 @@ def main():
 
         for language in languages_subtask1:
             gold_path = (
-                args.gold_folder
+                gold_dir
                 / language
                 / "subtask1.jsonl"
             )
@@ -417,7 +469,7 @@ def main():
 
         for language in languages_subtask2:
             gold_path = (
-                args.gold_folder
+                gold_dir
                 / language
                 / "subtask2.jsonl"
             )
