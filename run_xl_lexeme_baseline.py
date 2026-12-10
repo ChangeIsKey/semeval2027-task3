@@ -6,7 +6,6 @@ from pathlib import Path
 import json
 import zipfile
 
-
 def cluster_vectors(
     vectors: np.ndarray,
     cosine_distance_threshold: float,
