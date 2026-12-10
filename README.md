@@ -18,6 +18,7 @@ The evaluation scripts support English (`EN`), Spanish (`ES`), Italian (`IT`), D
 
 | File | Description |
 | --- | --- |
+| `run_monosemy_baseline.py` | Single-cluster baseline assigning every usage of a word to cluster `[0]` |
 | `run_xl_lexeme_baseline.py` | Contextual embeddings, sense clustering, and optional development-set threshold optimization |
 | `qwen3_subtask2.py` | Logit-based binary classification with Qwen3-8B |
 | `evaluation.py` | Local evaluation of submission and gold ZIP archives (use the updated ZIP-compatible version) |
@@ -72,6 +73,41 @@ Each JSONL file contains one JSON object per line, encoded in UTF-8. The followi
 
 The Qwen baseline expects one definition per target word and unique `(word, sentence_id)` usage pairs.
 
+
+## Baseline: Single-Cluster (Subtasks 1a)
+
+This baseline assigns all contextual usages of each target word to a single sense cluster, `[0]`. It does not estimate sense frequencies, train a model, or require a GPU. Since the predicted sense distribution is constant across time periods, predicted Jensen–Shannon distances are zero.
+
+The baseline reads only `word` and `sentence_id` from each language-specific `usages.jsonl` file in the input ZIP. 
+
+```text
+test_input.zip
+├── EN/
+│   └── usages.jsonl
+├── ES/
+│   └── usages.jsonl
+└── SV/
+    └── usages.jsonl
+```
+
+```bash
+python run_monosemy_baseline.py \
+    --input_zip test_input.zip \
+    --output_path monosemy.zip
+```
+
+| Argument | Default | Description |
+| --- | --- | --- |
+| `--input_zip` | Required | Input ZIP containing language-specific `usages.jsonl` files |
+| `--output_path` | `mfs.zip` | Output submission archive |
+
+The output contains one `<LANG>_subtask1.jsonl` file per language at the archive root. Each prediction has the following format:
+
+```json
+{"word":"bank","sentence_id":"example_1","label":[0]}
+```
+
+
 ## Baseline: XL-LEXEME (Subtasks 1a and 1b)
 
 The baseline encodes each target occurrence using [XL-LEXEME](https://github.com/pierluigic/xl-lexeme), then clusters usages independently for each word using average-linkage agglomerative clustering with cosine distance.
@@ -85,7 +121,6 @@ python run_xl_lexeme_baseline.py \
     --threshold 0.5
 ```
 
-The default threshold is `0.32`. A higher distance threshold generally produces fewer, larger clusters.
 
 ### Development-set optimization
 
