@@ -51,7 +51,7 @@ def main() -> None:
         "--input_zip",
         type=Path,
         required=True,
-        help="Gold ZIP archive containing language subfolders",
+        help="Input ZIP archive containing language subfolders",
     )
 
     parser.add_argument(
@@ -90,7 +90,7 @@ def main() -> None:
     processed_languages = []
 
     # --------------------------------------------------
-    # Open gold ZIP archive
+    # Discover language files
     # --------------------------------------------------
 
     with zipfile.ZipFile(args.input_zip, "r") as input_zip:
@@ -107,7 +107,7 @@ def main() -> None:
             if "__MACOSX" in path.parts:
                 continue
 
-            if path.name != "subtask1.jsonl":
+            if path.name != "usages.jsonl":
                 continue
 
             if path.parent == PurePosixPath("."):
@@ -117,14 +117,14 @@ def main() -> None:
 
             if language in language_files:
                 raise ValueError(
-                    f"Duplicate subtask1.jsonl for {language}"
+                    f"Duplicate usages.jsonl for {language}"
                 )
 
             language_files[language] = info.filename
 
         if not language_files:
             raise ValueError(
-                "No language-specific subtask1.jsonl files "
+                "No language-specific usages.jsonl files "
                 "found in the input ZIP archive."
             )
 
@@ -134,7 +134,7 @@ def main() -> None:
         )
 
         # --------------------------------------------------
-        # Generate predictions and create output ZIP
+        # Generate predictions
         # --------------------------------------------------
 
         with zipfile.ZipFile(
