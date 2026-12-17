@@ -1,0 +1,27 @@
+# Local inputs, generated outputs and dependencies
+**/data/
+**/inputs/
+**/results/
+**/outputs/
+**/official/
+**/xl-lexeme/
+**/model_cache/
+**/.venv/
+**/.idea/
+**/.ipynb_checkpoints/
+**/__pycache__/
+.DS_Store
+.env
+.env.*
+*.pyc
+*.zip
+*.tar
+*.tar.gz
+*.jsonl
+*.csv
+*.tsv
+*.npy
+*.npz
+*.pt
+*.bin
+*.safetensors

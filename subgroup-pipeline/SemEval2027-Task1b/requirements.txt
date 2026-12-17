@@ -1,0 +1,6 @@
+# Diagnostics use the standard library. The official scorer needs these:
+numpy
+scipy
+scikit-learn
+bcubed
+
