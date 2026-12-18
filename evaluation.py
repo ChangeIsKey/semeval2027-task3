@@ -1,5 +1,6 @@
 import argparse
 import json
+import warnings
 import zipfile
 from pathlib import Path, PurePosixPath
 import shutil
@@ -75,14 +76,29 @@ def extract_gold_zip(gold_zip: Path, extraction_dir: Path, languages, logs):
     })
 
 
-def compute_spearman(gold_JSD, predicted_JSD, filename):
+def _format_item_sample(items, limit=10):
+    sample = ", ".join(items[:limit])
+    if len(items) > limit:
+        sample += f", ... (+{len(items) - limit} more)"
+    return sample
+
+
+def compute_spearman(gold_JSD, predicted_JSD, filename, logs=None, language=None):
     predicted_scores = []
     gold_scores = []
+    gold_nonfinite_items = []
+    predicted_nonfinite_items = []
 
     for item in gold_JSD:
         if item in predicted_JSD:
-            predicted_scores.append(predicted_JSD[item])
-            gold_scores.append(gold_JSD[item])
+            gold_value = gold_JSD[item]
+            predicted_value = predicted_JSD[item]
+            if not np.isfinite(gold_value):
+                gold_nonfinite_items.append(item)
+            if not np.isfinite(predicted_value):
+                predicted_nonfinite_items.append(item)
+            predicted_scores.append(predicted_value)
+            gold_scores.append(gold_value)
         else:
             word, time_period1, time_period2 = item.rsplit("_", 2)
             raise Exception(
@@ -91,6 +107,44 @@ def compute_spearman(gold_JSD, predicted_JSD, filename):
             )
 
     rho, pvalue = spearmanr(gold_scores, predicted_scores)
+
+    if gold_nonfinite_items or predicted_nonfinite_items or np.isnan(rho):
+        display_name = Path(filename).name
+        if gold_nonfinite_items or predicted_nonfinite_items:
+            details = []
+            if predicted_nonfinite_items:
+                details.append(
+                    f"{len(predicted_nonfinite_items)} non-finite predicted JSD(s): "
+                    f"[{_format_item_sample(predicted_nonfinite_items)}]"
+                )
+            if gold_nonfinite_items:
+                details.append(
+                    f"{len(gold_nonfinite_items)} non-finite gold JSD(s): "
+                    f"[{_format_item_sample(gold_nonfinite_items)}]"
+                )
+            warning_message = (
+                f"SUBTASK1b WARNING: Spearman rho is NaN for {display_name} due to "
+                f"{'; '.join(details)}. Converting rho to 0 for JSON output; "
+                f"please investigate the affected word-period distributions."
+            )
+        else:
+            warning_message = (
+                f"SUBTASK1b WARNING: Spearman rho is NaN for {display_name} despite "
+                f"finite JSD values (e.g., constant gold or predicted JSD scores). "
+                f"Converting rho to 0 for JSON output."
+            )
+
+        warnings.warn(warning_message, RuntimeWarning, stacklevel=2)
+
+        if logs is not None:
+            log_entry = {
+                "level": "warning",
+                "subtask": "subtask1b",
+                "message": warning_message,
+            }
+            if language is not None:
+                log_entry["language"] = language
+            logs.append(log_entry)
 
     return {
         "rho": float(rho) if not np.isnan(rho) else 0,
@@ -225,7 +279,12 @@ def filter_jsd_by_min_instances(jsd, gold_counts, min_instances=10):
     return filtered
 
 
-def evaluate_subtask1(gold_subtask1_path, predictions_subtask1_path):
+def evaluate_subtask1(
+    gold_subtask1_path,
+    predictions_subtask1_path,
+    logs=None,
+    language=None,
+):
     predicted_counts, gold_counts, predictions_subtask1, gold_subtask1 = load_subtask1_labels(predictions_subtask1_path, gold_subtask1_path)
 
     fcubed_subtask1a = compute_bcubed(
@@ -247,6 +306,8 @@ def evaluate_subtask1(gold_subtask1_path, predictions_subtask1_path):
         gold_JSD,
         predicted_JSD,
         predictions_subtask1_path,
+        logs=logs,
+        language=language,
     )["rho"]
 
     return fcubed_subtask1a, rho_subtask1b
@@ -448,6 +509,8 @@ def main():
                 result_1a, result_1b = evaluate_subtask1(
                     gold_path,
                     predictions_path,
+                    logs=evaluation["logs"],
+                    language=language,
                 )
 
                 evaluation["results"]["subtask1a"][language] = result_1a
